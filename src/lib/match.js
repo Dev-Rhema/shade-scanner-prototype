@@ -33,10 +33,13 @@ export function matchShades(skinLab, count = 3) {
 
 /**
  * Confidence combines how close the best shade is and how steady the scan was
- * (spread = average ΔE of individual frames from the final reading).
+ * (spread = average ΔE of individual frames from the final reading), and whether
+ * the scan was calibrated with white paper.
  */
-export function confidenceLevel(bestDE, spread) {
-  if (bestDE < 3 && spread < 2) return 'High'
+export function confidenceLevel(bestDE, spread, calibrated) {
+  // Without a white reference the camera's exposure and white balance are unknown,
+  // so an uncalibrated scan is never reported as high confidence.
+  if (bestDE < 3 && spread < 2) return calibrated ? 'High' : 'Medium'
   if (bestDE < 6 && spread < 4) return 'Medium'
   return 'Low'
 }

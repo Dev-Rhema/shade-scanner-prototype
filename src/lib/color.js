@@ -10,6 +10,20 @@ export function rgbToLab(r, g, b) {
   return toLab({ mode: 'rgb', r: r / 255, g: g / 255, b: b / 255 })
 }
 
+/** sRGB 0–255 channel → linear light 0–1. Colour maths (averaging, white balance) belongs in linear light. */
+const LINEAR = Float32Array.from({ length: 256 }, (_, i) => {
+  const c = i / 255
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+})
+export function toLinear(channel) {
+  return LINEAR[channel]
+}
+
+/** Linear RGB (0–1) → Lab. */
+export function linearToLab([r, g, b]) {
+  return toLab({ mode: 'lrgb', r, g, b })
+}
+
 export function hexToLab(hex) {
   return toLab(hex)
 }

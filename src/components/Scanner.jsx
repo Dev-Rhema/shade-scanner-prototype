@@ -6,11 +6,12 @@ import { deltaE, labToHex, labToLch, medianLab } from '../lib/color'
 const ANALYSIS_WIDTH = 480 // frames are downscaled to this width for speed
 const TARGET_FRAMES = 45 // good frames needed for a scan (~1.5–3 s)
 const SCAN_TIMEOUT_MS = 8000
+const SETTLE_FRAMES = 10 // consecutive good frames before readings count (lets auto-exposure/white balance settle)
 
 export default function Scanner({ onComplete, onCancel }) {
   const videoRef = useRef(null)
   const overlayRef = useRef(null)
-  const scanRef = useRef(null) // { frames: Lab[], startedAt, snapshot }
+  const scanRef = useRef(null) // { frames: { lab, calibrated }[], startedAt, snapshot }
   const onCompleteRef = useRef(onComplete)
   useEffect(() => {
     onCompleteRef.current = onComplete
@@ -64,6 +65,10 @@ export default function Scanner({ onComplete, onCancel }) {
         setPhase('live')
         let lastVideoTime = -1
         let lastUi = 0
+        let goodStreak = 0
+        let overexposedFrames = 0
+        const track = s.getVideoTracks()[0]
+        let lastCalibrated = false
 
         const loop = () => {
           raf = requestAnimationFrame(loop)
@@ -78,10 +83,23 @@ export default function Scanner({ onComplete, onCancel }) {
 
           drawOverlay(overlayCtx, w, h, analysis)
 
+          // A change in calibration (paper appearing/disappearing) also restarts the settle count.
+          const calibrationChanged = analysis.calibrated !== lastCalibrated
+          lastCalibrated = analysis.calibrated
+          goodStreak = analysis.ok && !calibrationChanged ? goodStreak + 1 : 0
+
+          // White paper blown out to pure white can't be used as a reference. Where the
+          // camera allows it (mostly Android Chrome), step the exposure down until it isn't.
+          overexposedFrames = analysis.paperOverexposed ? overexposedFrames + 1 : 0
+          if (overexposedFrames > 15) {
+            overexposedFrames = 0
+            lowerExposure(track)
+          }
+
           const scan = scanRef.current
           if (scan) {
-            if (analysis.ok) {
-              scan.frames.push(analysis.skinLab)
+            if (analysis.ok && goodStreak >= SETTLE_FRAMES) {
+              scan.frames.push({ lab: analysis.skinLab, calibrated: analysis.calibrated })
               if (!scan.snapshot && scan.frames.length > TARGET_FRAMES / 2) {
                 scan.snapshot = takeSnapshot(video)
               }
@@ -124,13 +142,18 @@ export default function Scanner({ onComplete, onCancel }) {
     }
 
     function finish(scan) {
-      const skinLab = medianLab(scan.frames)
-      const spread = scan.frames.reduce((sum, lab) => sum + deltaE(skinLab, lab), 0) / scan.frames.length
+      // Never mix corrected and uncorrected readings: use the calibrated frames if most frames had paper.
+      const withPaper = scan.frames.filter((f) => f.calibrated)
+      const calibrated = withPaper.length >= scan.frames.length * 0.6
+      const labs = (calibrated ? withPaper : scan.frames.filter((f) => !f.calibrated)).map((f) => f.lab)
+      const skinLab = medianLab(labs)
+      const spread = labs.reduce((sum, lab) => sum + deltaE(skinLab, lab), 0) / labs.length
       setProgress(1)
       onCompleteRef.current({
         skinLab,
         spread,
-        frames: scan.frames.length,
+        calibrated,
+        frames: labs.length,
         snapshot: scan.snapshot || takeSnapshot(videoRef.current),
       })
     }
@@ -257,9 +280,29 @@ export default function Scanner({ onComplete, onCancel }) {
   )
 }
 
+/** Lowers exposure compensation by one step, if the camera supports it. */
+function lowerExposure(track) {
+  const range = track?.getCapabilities?.().exposureCompensation
+  if (!range) return
+  const current = track.getSettings().exposureCompensation ?? 0
+  const next = Math.max(range.min, current - (range.step || 0.33))
+  if (next < current) {
+    track.applyConstraints({ advanced: [{ exposureCompensation: next }] }).catch(() => {})
+  }
+}
+
 /** Draws the sampled skin areas on top of the video. */
 function drawOverlay(ctx, w, h, analysis) {
   ctx.clearRect(0, 0, w, h)
+  if (analysis.calibrated && analysis.paperBox) {
+    const b = analysis.paperBox
+    ctx.save()
+    ctx.setLineDash([6, 4])
+    ctx.lineWidth = 1.5
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+    ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
+    ctx.restore()
+  }
   ctx.lineWidth = 2
   for (const r of analysis.regions) {
     ctx.beginPath()

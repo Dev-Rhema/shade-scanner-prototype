@@ -1,7 +1,8 @@
 const TIPS = [
-  { icon: '☀️', title: 'Face a window', text: 'Soft daylight in front of you works best. Avoid overhead or coloured lights.' },
-  { icon: '🧼', title: 'Bare skin if you can', text: 'Foundation or tinted products will change your reading.' },
-  { icon: '📱', title: 'Hold still', text: 'Look straight at the camera for about 2 seconds.' },
+  { title: 'Face a window', text: 'Soft daylight in front of you works best. Avoid overhead or coloured lights.' },
+  { title: 'Hold white paper under your chin', text: 'Optional, but the most accurate option: plain printer paper lets the scan correct for your lighting and camera.' },
+  { title: 'Bare skin if you can', text: 'Foundation or tinted products will change your reading.' },
+  { title: 'Hold still', text: 'Look straight at the camera for about 2 seconds.' },
 ]
 
 export default function Intro({ onStart }) {
@@ -18,9 +19,6 @@ export default function Intro({ onStart }) {
       <ul className="flex flex-col gap-3">
         {TIPS.map((tip) => (
           <li key={tip.title} className="flex gap-4 rounded-2xl bg-white p-4 shadow-sm">
-            <span className="text-2xl" aria-hidden>
-              {tip.icon}
-            </span>
             <div>
               <p className="font-semibold">{tip.title}</p>
               <p className="text-sm text-stone-600">{tip.text}</p>
@@ -37,7 +35,7 @@ export default function Intro({ onStart }) {
           Start face scan
         </button>
         <p className="text-center text-xs text-stone-500">
-          🔒 Your camera image is processed on your device and never uploaded.
+          Your camera image is processed on your device and never uploaded.
         </p>
       </div>
     </div>

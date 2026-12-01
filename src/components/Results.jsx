@@ -15,14 +15,14 @@ const CONFIDENCE_TEXT = {
 }
 
 export default function Results({ result, onRescan }) {
-  const { skinLab, spread, snapshot } = result
+  const { skinLab, spread, snapshot, calibrated } = result
   const matches = useMemo(() => matchShades(skinLab), [skinLab])
   const [selectedId, setSelectedId] = useState(matches[0].id)
   const [bag, setBag] = useState([])
 
   const skinHex = labToHex(skinLab)
   const selected = matches.find((m) => m.id === selectedId)
-  const confidence = confidenceLevel(matches[0].dE, spread)
+  const confidence = confidenceLevel(matches[0].dE, spread, calibrated)
 
   return (
     <div className="flex flex-col gap-6">
@@ -47,7 +47,12 @@ export default function Results({ result, onRescan }) {
           </span>
         </div>
       </div>
-      <p className="-mt-3 text-center text-sm text-stone-500">{CONFIDENCE_TEXT[confidence]}</p>
+      <p className="-mt-3 text-center text-sm text-stone-500">
+        {CONFIDENCE_TEXT[confidence]}{' '}
+        {calibrated
+          ? 'Calibrated with white paper.'
+          : 'For a more accurate result, scan again holding white paper under your chin.'}
+      </p>
 
       {/* Side-by-side comparison */}
       <div className="flex flex-col items-center gap-3">
