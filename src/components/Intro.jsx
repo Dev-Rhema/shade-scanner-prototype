@@ -1,42 +1,49 @@
-const TIPS = [
-  { title: 'Face a window', text: 'Soft daylight in front of you works best. Avoid overhead or coloured lights.' },
-  { title: 'Hold white paper under your chin', text: 'Optional, but the most accurate option: plain printer paper lets the scan correct for your lighting and camera.' },
-  { title: 'Bare skin if you can', text: 'Foundation or tinted products will change your reading.' },
-  { title: 'Hold still', text: 'Look straight at the camera for about 2 seconds.' },
+import { Button } from '@/components/ui/button'
+import PaperDialog from './PaperDialog'
+
+const STEPS = [
+  { title: 'Face a window', text: 'Soft daylight in front of you. No overhead or coloured lights.' },
+  { title: 'Hold white paper under your chin', text: 'Plain printer paper lets the scan correct for your light.', paper: true },
+  { title: 'Bare skin if you can', text: 'Foundation or tinted products change the reading.' },
+  { title: 'Hold still', text: 'Look straight at the camera for about two seconds.' },
 ]
 
 export default function Intro({ onStart }) {
   return (
-    <div className="flex flex-col gap-8">
-      <div className="text-center">
-        <p className="text-xs font-semibold tracking-[0.2em] text-blush-500 uppercase">Shade Finder</p>
-        <h1 className="mt-3 font-serif text-4xl leading-tight">Find your foundation shade in seconds</h1>
-        <p className="mt-3 text-stone-600">
-          A quick face scan reads your skin tone and recommends your 3 closest shades.
-        </p>
+    <div className="flex flex-col gap-section">
+      <div className="flex flex-col gap-4">
+        <h1 className="font-display text-display">
+          Find your <em>shade</em>.
+        </h1>
+        <p className="text-muted">A short face scan reads your skin tone and recommends the three closest shades in the range.</p>
       </div>
 
-      <ul className="flex flex-col gap-3">
-        {TIPS.map((tip) => (
-          <li key={tip.title} className="flex gap-4 rounded-2xl bg-white p-4 shadow-sm">
-            <div>
-              <p className="font-semibold">{tip.title}</p>
-              <p className="text-sm text-stone-600">{tip.text}</p>
+      <ol className="border-t border-line">
+        {STEPS.map((step, i) => (
+          <li key={step.title} className="flex gap-4 border-b border-line py-4">
+            <span className="w-[40px] shrink-0 font-display text-heading text-faint">{String(i + 1).padStart(2, '0')}</span>
+            <div className="flex flex-col gap-1">
+              <p className="font-medium leading-tight">{step.title}</p>
+              <p className="text-small text-muted">
+                {step.text}{' '}
+                {step.paper && (
+                  <PaperDialog>
+                    <Button variant="quiet" className="text-ink underline hover:text-clay">
+                      Why paper?
+                    </Button>
+                  </PaperDialog>
+                )}
+              </p>
             </div>
           </li>
         ))}
-      </ul>
+      </ol>
 
       <div className="flex flex-col gap-3">
-        <button
-          onClick={onStart}
-          className="w-full rounded-full bg-blush-600 py-4 font-semibold text-white shadow transition hover:bg-blush-500"
-        >
-          Start face scan
-        </button>
-        <p className="text-center text-xs text-stone-500">
-          Your camera image is processed on your device and never uploaded.
-        </p>
+        <Button className="w-full" onClick={onStart}>
+          Start scan
+        </Button>
+        <p className="text-center text-small text-faint">Your camera image stays on this device.</p>
       </div>
     </div>
   )

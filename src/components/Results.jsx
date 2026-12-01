@@ -1,135 +1,164 @@
 import { useMemo, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { describeDepth, describeUndertone, labToHex } from '../lib/color'
 import { confidenceLevel, matchShades } from '../lib/match'
-
-const CONFIDENCE_STYLE = {
-  High: 'bg-emerald-100 text-emerald-800',
-  Medium: 'bg-amber-100 text-amber-800',
-  Low: 'bg-rose-100 text-rose-800',
-}
+import BagDialog from './BagDialog'
 
 const CONFIDENCE_TEXT = {
-  High: 'Great scan. These shades should be very close.',
-  Medium: 'Good scan. Compare the top shades, or try a sample first.',
-  Low: 'Lighting may have affected this scan. Try again in daylight, or order samples.',
+  High: 'Clear scan with paper. These shades should be very close.',
+  Medium: 'Good scan. Compare the top shades side by side.',
+  Low: 'Light may have affected this scan. Try again in daylight with paper.',
 }
 
-export default function Results({ result, onRescan }) {
+const PREVIEW_COUNT = 6
+
+function meta(shade) {
+  return `${shade.depth}, ${shade.undertone.toLowerCase()}`
+}
+
+function Swatch({ hex, selected }) {
+  return (
+    <span
+      className={`size-7 shrink-0 rounded-full ${selected ? 'outline outline-1 outline-offset-[3px] outline-clay' : ''}`}
+      style={{ background: hex }}
+    />
+  )
+}
+
+export default function Results({ result, bag, onAdd, onRescan }) {
   const { skinLab, spread, snapshot, calibrated } = result
-  const matches = useMemo(() => matchShades(skinLab), [skinLab])
+  const ranked = useMemo(() => matchShades(skinLab, Infinity), [skinLab])
+  const matches = ranked.slice(0, 3)
   const [selectedId, setSelectedId] = useState(matches[0].id)
-  const [bag, setBag] = useState([])
+  const [query, setQuery] = useState('')
+  const [justAdded, setJustAdded] = useState(null)
 
   const skinHex = labToHex(skinLab)
-  const selected = matches.find((m) => m.id === selectedId)
+  const selected = ranked.find((m) => m.id === selectedId)
   const confidence = confidenceLevel(matches[0].dE, spread, calibrated)
 
+  const q = query.trim().toLowerCase()
+  const browse = q
+    ? ranked.filter((s) => `${s.id} ${s.name} ${s.depth} ${s.undertone}`.toLowerCase().includes(q))
+    : ranked.slice(3, 3 + PREVIEW_COUNT)
+
+  function add(shade) {
+    onAdd(shade.id)
+    setJustAdded(shade)
+  }
+
   return (
-    <div className="flex flex-col gap-6">
-      <div className="text-center">
-        <p className="text-xs font-semibold tracking-[0.2em] text-blush-500 uppercase">Your results</p>
-        <h1 className="mt-2 font-serif text-3xl">Your recommended shades</h1>
-      </div>
+    <div className="flex flex-col gap-section">
+      <h1 className="font-display text-display">
+        Your <em>shades</em>.
+      </h1>
 
-      {/* Skin summary */}
-      <div className="flex items-center gap-4 rounded-3xl bg-white p-4 shadow-sm">
-        {snapshot && <img src={snapshot} alt="Your scan" className="h-20 w-20 rounded-2xl object-cover" />}
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
-            <span className="h-5 w-5 rounded-full border border-stone-200" style={{ background: skinHex }} />
-            <p className="font-semibold">Your skin tone</p>
+      <section className="-mt-4">
+        <Card className="flex-row gap-0 overflow-hidden p-0">
+          <div className="relative w-[112px] shrink-0" style={{ background: skinHex }}>
+            {snapshot && <img src={snapshot} alt="Your scan" className="absolute inset-0 h-full w-full object-cover" />}
+            <span className="absolute bottom-2 left-2 bg-paper/85 px-1 font-mono text-data">
+              {skinHex.toUpperCase()}
+            </span>
           </div>
-          <p className="mt-1 text-sm text-stone-600">
-            {describeDepth(skinLab.l)} · {describeUndertone(skinLab)} undertone
-          </p>
-          <span className={`mt-2 inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${CONFIDENCE_STYLE[confidence]}`}>
-            {confidence} confidence
-          </span>
-        </div>
-      </div>
-      <p className="-mt-3 text-center text-sm text-stone-500">
-        {CONFIDENCE_TEXT[confidence]}{' '}
-        {calibrated
-          ? 'Calibrated with white paper.'
-          : 'For a more accurate result, scan again holding white paper under your chin.'}
-      </p>
+          <div className="flex flex-1 flex-col gap-4 p-card">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-small">
+              <dt className="text-muted">Skin tone</dt>
+              <dd>{describeDepth(skinLab.l)}</dd>
+              <dt className="text-muted">Undertone</dt>
+              <dd>{describeUndertone(skinLab)}</dd>
+              <dt className="text-muted">Confidence</dt>
+              <dd>{confidence}</dd>
+              <dt className="text-muted">Calibration</dt>
+              <dd>{calibrated ? 'With paper' : 'Without paper'}</dd>
+            </dl>
+            <p className="border-t border-line pt-3 text-small text-muted">{CONFIDENCE_TEXT[confidence]}</p>
+          </div>
+        </Card>
+      </section>
 
-      {/* Side-by-side comparison */}
-      <div className="flex flex-col items-center gap-3">
-        <div className="relative h-40 w-40 overflow-hidden rounded-full shadow-lg ring-4 ring-white">
-          <div className="absolute inset-y-0 left-0 w-1/2" style={{ background: skinHex }} />
-          <div className="absolute inset-y-0 right-0 w-1/2" style={{ background: selected.hex }} />
+      <section className="flex flex-col gap-3">
+        <div className="flex h-[144px] overflow-hidden rounded-sm" aria-label="Comparison">
+          <div className="flex flex-1 items-end p-3" style={{ background: skinHex }}>
+            <span className="bg-paper/85 px-2 py-1 text-label uppercase">Your skin</span>
+          </div>
+          <div className="w-px bg-paper" />
+          <div className="flex flex-1 items-end justify-end p-3" style={{ background: selected.hex }}>
+            <span className="bg-paper/85 px-2 py-1 text-label uppercase">{selected.id}</span>
+          </div>
         </div>
-        <div className="flex w-40 justify-between text-xs text-stone-500">
-          <span>Your skin</span>
-          <span>{selected.id}</span>
-        </div>
-      </div>
+        <Button className="w-full" disabled={bag.includes(selected.id)} onClick={() => add(selected)}>
+          {bag.includes(selected.id) ? `${selected.id} is in your bag` : `Add ${selected.id} to bag`}
+        </Button>
+      </section>
 
-      {/* Matches */}
-      <ul className="flex flex-col gap-3">
-        {matches.map((shade, i) => {
-          const isSelected = shade.id === selectedId
-          const inBag = bag.includes(shade.id)
-          return (
-            <li key={shade.id}>
-              <div
+      <section className="flex flex-col gap-3">
+        <h2 className="font-display text-heading">Recommended</h2>
+        <ul className="border-t border-line">
+          {matches.map((shade, i) => {
+            const inBag = bag.includes(shade.id)
+            return (
+              <li
+                key={shade.id}
                 role="button"
                 tabIndex={0}
                 onClick={() => setSelectedId(shade.id)}
                 onKeyDown={(e) => e.key === 'Enter' && setSelectedId(shade.id)}
-                className={`flex cursor-pointer items-center gap-4 rounded-2xl bg-white p-4 shadow-sm ring-2 transition ${
-                  isSelected ? 'ring-blush-500' : 'ring-transparent hover:ring-blush-100'
-                }`}
+                className="flex cursor-pointer items-center gap-4 border-b border-line py-4"
               >
-                <span
-                  className="h-14 w-14 shrink-0 rounded-full border border-stone-200 shadow-inner"
-                  style={{ background: shade.hex }}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="font-semibold">{shade.name}</p>
-                    {i === 0 && (
-                      <span className="rounded-full bg-blush-100 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-blush-600 uppercase">
-                        Best match
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-sm text-stone-600">
-                    {shade.depth} · {shade.undertone}
+                <Swatch hex={shade.hex} selected={shade.id === selectedId} />
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <p className="font-medium leading-tight">
+                    {shade.name}
+                    {i === 0 && <span className="ml-2 font-display font-normal text-faint italic">best match</span>}
                   </p>
-                  <p className="text-xs text-stone-400">
-                    {shade.relation} · {shade.score}% match{' '}
-                    <span className="font-mono">(ΔE {shade.dE.toFixed(1)})</span>
+                  <p className="text-small text-muted">
+                    {meta(shade)} · {shade.relation.toLowerCase()}
                   </p>
+                  <p className="font-mono text-data text-faint">ΔE {shade.dE.toFixed(1)}</p>
                 </div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setBag((b) => (b.includes(shade.id) ? b : [...b, shade.id]))
-                  }}
-                  className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition ${
-                    inBag ? 'bg-emerald-100 text-emerald-800' : 'bg-ink text-white hover:bg-stone-700'
-                  }`}
-                >
-                  {inBag ? 'Added ✓' : 'Add'}
-                </button>
+                {inBag && <span className="font-mono text-data text-muted">In bag</span>}
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="font-display text-heading">All shades</h2>
+        <label className="mt-3 flex flex-col gap-1">
+          <span className="text-label text-muted uppercase">Search the range</span>
+          <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="230, deep, warm" />
+        </label>
+        <ul>
+          {browse.map((shade) => (
+            <li
+              key={shade.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => setSelectedId(shade.id)}
+              onKeyDown={(e) => e.key === 'Enter' && setSelectedId(shade.id)}
+              className="flex cursor-pointer items-center gap-4 border-b border-line py-3"
+            >
+              <Swatch hex={shade.hex} selected={shade.id === selectedId} />
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <p className="font-medium leading-tight">{shade.name}</p>
+                <p className="text-small text-muted">{meta(shade)}</p>
               </div>
+              <p className="font-mono text-data text-faint">ΔE {shade.dE.toFixed(1)}</p>
             </li>
-          )
-        })}
-      </ul>
+          ))}
+          {browse.length === 0 && <li className="py-4 text-small text-muted">No shades match “{query}”.</li>}
+        </ul>
+      </section>
 
-      <div className="rounded-2xl bg-blush-100 p-4 text-center text-sm text-blush-600">
-        Not quite right? <strong>Free shade exchange</strong> on any shade recommended by the scan.
-      </div>
-
-      <button
-        onClick={onRescan}
-        className="w-full rounded-full border-2 border-ink py-3.5 font-semibold transition hover:bg-ink hover:text-white"
-      >
+      <Button variant="outline" className="w-full" onClick={onRescan}>
         Scan again
-      </button>
+      </Button>
+
+      <BagDialog shade={justAdded} meta={justAdded && meta(justAdded)} onClose={() => setJustAdded(null)} />
     </div>
   )
 }

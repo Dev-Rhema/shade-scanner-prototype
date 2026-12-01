@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { getFaceLandmarker } from '../lib/faceLandmarker'
 import { analyseFrame } from '../lib/skin'
 import { deltaE, labToHex, labToLch, medianLab } from '../lib/color'
@@ -19,7 +21,7 @@ export default function Scanner({ onComplete, onCancel }) {
 
   const [phase, setPhase] = useState('loading') // loading | live | error
   const [error, setError] = useState('')
-  const [status, setStatus] = useState({ ok: false, message: 'Starting camera…' })
+  const [status, setStatus] = useState({ ok: false, message: 'Starting camera' })
   const [scanning, setScanning] = useState(false)
   const [progress, setProgress] = useState(0)
   const [showDetails, setShowDetails] = useState(false)
@@ -113,7 +115,7 @@ export default function Scanner({ onComplete, onCancel }) {
               scanRef.current = null
               setScanning(false)
               setProgress(0)
-              setStatus({ ok: false, message: 'Scan interrupted: keep still in good light and try again' })
+              setStatus({ ok: false, message: 'Scan interrupted. Keep still and try again.' })
               lastUi = now + 1500 // keep that message on screen briefly
               return
             }
@@ -174,107 +176,87 @@ export default function Scanner({ onComplete, onCancel }) {
 
   const live = status.skinLab
   const lch = live ? labToLch(live) : null
+  const statusText =
+    phase === 'loading' ? 'Starting camera' : phase === 'error' ? 'Camera unavailable' : scanning ? 'Scanning. Hold still.' : status.message
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="relative aspect-[3/4] w-full overflow-hidden rounded-3xl bg-ink shadow-lg">
-        <video
-          ref={videoRef}
-          playsInline
-          muted
-          className="absolute inset-0 h-full w-full -scale-x-100 object-cover"
-        />
+    <div className="flex flex-col">
+      <div className="relative aspect-[3/4] w-full overflow-hidden rounded-sm bg-ink">
+        <video ref={videoRef} playsInline muted className="absolute inset-0 h-full w-full -scale-x-100 object-cover" />
         <canvas
           ref={overlayRef}
           className="pointer-events-none absolute inset-0 h-full w-full -scale-x-100 object-cover"
         />
 
-        {/* Face guide oval */}
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div
-            className={`h-[62%] w-[62%] rounded-[50%] border-4 border-dashed transition-colors ${
-              status.ok ? 'border-emerald-400/90' : 'border-white/60'
+            className={`h-[62%] w-[62%] rounded-[50%] border transition-colors ${
+              status.ok ? 'border-paper' : 'border-paper/40'
             }`}
           />
         </div>
 
         {phase === 'loading' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-ink/80 text-white">
-            <div className="h-10 w-10 animate-spin rounded-full border-4 border-white/30 border-t-white" />
-            <p className="text-sm">Loading scanner…</p>
+          <div className="absolute inset-0 flex items-center justify-center bg-ink">
+            <p className="text-label text-paper/70 uppercase">Loading scanner</p>
           </div>
         )}
 
         {phase === 'error' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-ink/90 p-6 text-center text-white">
-            <p>{error}</p>
-          </div>
-        )}
-
-        {phase === 'live' && (
-          <div className="absolute inset-x-0 top-0 p-4">
-            <div
-              className={`mx-auto w-fit rounded-full px-4 py-2 text-center text-sm font-medium shadow transition-colors ${
-                status.ok ? 'bg-emerald-500 text-white' : 'bg-white/90 text-ink'
-              }`}
-            >
-              {status.message}
-            </div>
+          <div className="absolute inset-0 flex items-center justify-center bg-ink p-6 text-center">
+            <p className="text-small text-paper">{error}</p>
           </div>
         )}
 
         {scanning && (
-          <div className="absolute inset-x-0 bottom-0 p-4">
-            <div className="h-2 overflow-hidden rounded-full bg-white/30">
-              <div
-                className="h-full rounded-full bg-white transition-[width] duration-150"
-                style={{ width: `${Math.round(progress * 100)}%` }}
-              />
-            </div>
-            <p className="mt-2 text-center text-sm font-medium text-white drop-shadow">Scanning… hold still</p>
+          <div className="absolute inset-x-0 bottom-0 h-px bg-paper/25">
+            <div className="h-full bg-paper transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
           </div>
         )}
       </div>
 
-      <button
-        onClick={startScan}
-        disabled={phase !== 'live' || scanning || !status.ok}
-        className="w-full rounded-full bg-blush-600 py-4 font-semibold text-white shadow transition hover:bg-blush-500 disabled:cursor-not-allowed disabled:bg-stone-300 disabled:text-stone-500"
-      >
-        {scanning ? 'Scanning…' : 'Scan my skin'}
-      </button>
+      <div className="mt-4 flex items-center justify-between gap-4">
+        <p className="flex items-center gap-2 text-small">
+          <span className={`size-[6px] shrink-0 rounded-full ${status.ok ? 'bg-ok' : 'bg-faint'}`} />
+          <span className={status.ok ? 'text-ink' : 'text-muted'}>{statusText}</span>
+        </p>
+        <p className="shrink-0 font-mono text-data text-faint">Paper {status.calibrated ? 'on' : 'off'}</p>
+      </div>
 
-      <div className="flex items-center justify-between text-sm">
-        <button onClick={onCancel} className="text-stone-500 underline-offset-4 hover:underline">
+      <Button className="mt-5 w-full" onClick={startScan} disabled={phase !== 'live' || scanning || !status.ok}>
+        {scanning ? 'Scanning' : 'Scan my skin'}
+      </Button>
+
+      <div className="mt-4 flex items-center justify-between">
+        <Button variant="quiet" onClick={onCancel}>
           Back
-        </button>
-        <button
-          onClick={() => setShowDetails((v) => !v)}
-          className="text-stone-500 underline-offset-4 hover:underline"
-        >
-          {showDetails ? 'Hide' : 'Show'} live readings
-        </button>
+        </Button>
+        <Button variant="quiet" onClick={() => setShowDetails((v) => !v)}>
+          {showDetails ? 'Hide readings' : 'Show readings'}
+        </Button>
       </div>
 
       {showDetails && (
-        <div className="flex items-center gap-4 rounded-2xl bg-white p-4 text-sm shadow-sm">
+        <Card className="mt-5 flex-row items-center gap-5">
           <div
-            className="h-14 w-14 shrink-0 rounded-full border border-stone-200"
-            style={{ background: live ? labToHex(live) : '#eee' }}
+            className="size-7 shrink-0 rounded-full bg-line"
+            style={live ? { background: labToHex(live) } : undefined}
           />
           {lch ? (
-            <dl className="grid grid-cols-3 gap-x-4 gap-y-1 font-mono text-xs">
-              <dt className="text-stone-400">L*</dt>
-              <dt className="text-stone-400">chroma</dt>
-              <dt className="text-stone-400">hue°</dt>
+            <dl className="grid flex-1 grid-cols-4 gap-x-4 gap-y-1 font-mono text-data">
+              <dt className="text-faint">L*</dt>
+              <dt className="text-faint">chroma</dt>
+              <dt className="text-faint">hue</dt>
+              <dt className="text-faint">paper</dt>
               <dd>{lch.l.toFixed(1)}</dd>
               <dd>{lch.c.toFixed(1)}</dd>
               <dd>{lch.h.toFixed(1)}</dd>
+              <dd>{status.calibrated ? 'on' : 'off'}</dd>
             </dl>
           ) : (
-            <p className="text-stone-400">No reading yet</p>
+            <p className="text-small text-muted">No reading yet</p>
           )}
-        </div>
+        </Card>
       )}
     </div>
   )
@@ -298,18 +280,16 @@ function drawOverlay(ctx, w, h, analysis) {
     const b = analysis.paperBox
     ctx.save()
     ctx.setLineDash([6, 4])
-    ctx.lineWidth = 1.5
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+    ctx.lineWidth = 1
+    ctx.strokeStyle = 'rgba(245,241,236,0.95)'
     ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
     ctx.restore()
   }
-  ctx.lineWidth = 2
+  ctx.lineWidth = 1
+  ctx.strokeStyle = analysis.ok ? 'rgba(245,241,236,0.95)' : 'rgba(245,241,236,0.45)'
   for (const r of analysis.regions) {
     ctx.beginPath()
     ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2)
-    ctx.fillStyle = labToHex(r.lab)
-    ctx.fill()
-    ctx.strokeStyle = analysis.ok ? '#34d399' : 'rgba(255,255,255,0.8)'
     ctx.stroke()
   }
 }
