@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
 import { describeDepth, describeUndertone, labToHex } from '../lib/color'
 import { confidenceLevel, matchShades } from '../lib/match'
 
@@ -10,8 +9,6 @@ const CONFIDENCE_TEXT = {
   Medium: 'Good scan. Compare the top shades side by side.',
   Low: 'Light may have affected this scan. Try again in daylight.',
 }
-
-const PREVIEW_COUNT = 6
 
 function meta(shade) {
   return `${shade.depth}, ${shade.undertone.toLowerCase()}`
@@ -28,19 +25,12 @@ function Swatch({ hex, selected }) {
 
 export default function Results({ result, onRescan }) {
   const { skinLab, spread, snapshot } = result
-  const ranked = useMemo(() => matchShades(skinLab, Infinity), [skinLab])
-  const matches = ranked.slice(0, 3)
+  const matches = useMemo(() => matchShades(skinLab, 3), [skinLab])
   const [selectedId, setSelectedId] = useState(matches[0].id)
-  const [query, setQuery] = useState('')
 
   const skinHex = labToHex(skinLab)
-  const selected = ranked.find((m) => m.id === selectedId)
+  const selected = matches.find((m) => m.id === selectedId)
   const confidence = confidenceLevel(matches[0].dE, spread)
-
-  const q = query.trim().toLowerCase()
-  const browse = q
-    ? ranked.filter((s) => `${s.id} ${s.name} ${s.depth} ${s.undertone}`.toLowerCase().includes(q))
-    : ranked.slice(3, 3 + PREVIEW_COUNT)
 
   return (
     <div className="flex flex-col gap-section">
@@ -115,37 +105,6 @@ export default function Results({ result, onRescan }) {
               </li>
             )
           })}
-        </ul>
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <h2 className="font-display text-heading">All shades</h2>
-        <label className="mt-3 flex flex-col gap-1">
-          <span className="text-label text-muted uppercase">Search the range</span>
-          <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="230, deep, warm" />
-        </label>
-        <ul>
-          {browse.map((shade) => (
-            <li
-              key={shade.id}
-              role="button"
-              tabIndex={0}
-              onClick={() => setSelectedId(shade.id)}
-              onKeyDown={(e) => e.key === 'Enter' && setSelectedId(shade.id)}
-              className="flex cursor-pointer items-center gap-4 border-b border-line py-3"
-            >
-              <Swatch hex={shade.hex} selected={shade.id === selectedId} />
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <p className="font-medium leading-tight">{shade.name}</p>
-                <p className="text-small text-muted">{meta(shade)}</p>
-              </div>
-              <p className="flex shrink-0 flex-col items-end gap-1">
-                <span className="font-medium leading-tight">{shade.score}% match</span>
-                <span className="font-mono text-data text-faint">ΔE {shade.dE.toFixed(1)}</span>
-              </p>
-            </li>
-          ))}
-          {browse.length === 0 && <li className="py-4 text-small text-muted">No shades match “{query}”.</li>}
         </ul>
       </section>
 
