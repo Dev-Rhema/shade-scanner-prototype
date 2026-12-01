@@ -93,7 +93,7 @@ export default function Scanner({ onComplete, onCancel }) {
           // White paper blown out to pure white can't be used as a reference. Where the
           // camera allows it (mostly Android Chrome), step the exposure down until it isn't.
           overexposedFrames = analysis.paperOverexposed ? overexposedFrames + 1 : 0
-          if (overexposedFrames > 15) {
+          if (overexposedFrames > 8) {
             overexposedFrames = 0
             lowerExposure(track)
           }
@@ -175,6 +175,8 @@ export default function Scanner({ onComplete, onCancel }) {
   }
 
   const live = status.skinLab
+  const canScan = phase === 'live' && !scanning && status.ok
+  const ready = canScan && status.calibrated
   const lch = live ? labToLch(live) : null
   const statusText =
     phase === 'loading' ? 'Starting camera' : phase === 'error' ? 'Camera unavailable' : scanning ? 'Scanning. Hold still.' : status.message
@@ -217,19 +219,23 @@ export default function Scanner({ onComplete, onCancel }) {
 
       <div className="mt-4 flex items-center justify-between gap-4">
         <p className="flex items-center gap-2 text-small">
-          <span className={`size-[6px] shrink-0 rounded-full ${status.ok ? 'bg-ok' : 'bg-faint'}`} />
-          <span className={status.ok ? 'text-ink' : 'text-muted'}>{statusText}</span>
+          <span className={`size-[6px] shrink-0 rounded-full ${ready ? 'bg-ok' : 'bg-faint'}`} />
+          <span className={ready ? 'text-ink' : 'text-muted'}>{statusText}</span>
         </p>
         <p className="shrink-0 font-mono text-data text-faint">Paper {status.calibrated ? 'on' : 'off'}</p>
       </div>
 
-      <Button className="mt-5 w-full" onClick={startScan} disabled={phase !== 'live' || scanning || !status.ok}>
+      {/* Paper is required for the main scan: without it the camera's auto-exposure hides skin depth. */}
+      <Button className="mt-5 w-full" onClick={startScan} disabled={!ready}>
         {scanning ? 'Scanning' : 'Scan my skin'}
       </Button>
 
       <div className="mt-4 flex items-center justify-between">
         <Button variant="quiet" onClick={onCancel}>
           Back
+        </Button>
+        <Button variant="quiet" disabled={!canScan} onClick={startScan} className="disabled:opacity-40">
+          Scan without paper
         </Button>
         <Button variant="quiet" onClick={() => setShowDetails((v) => !v)}>
           {showDetails ? 'Hide readings' : 'Show readings'}

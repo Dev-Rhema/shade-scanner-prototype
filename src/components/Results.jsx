@@ -67,7 +67,9 @@ export default function Results({ result, onRescan }) {
               <dt className="text-muted">Calibration</dt>
               <dd>{calibrated ? 'With paper' : 'Without paper'}</dd>
             </dl>
-            <p className="border-t border-line pt-3 text-small text-muted">{CONFIDENCE_TEXT[confidence]}</p>
+            <p className="border-t border-line pt-3 text-small text-muted">
+              {calibrated ? CONFIDENCE_TEXT[confidence] : 'Scanned without paper, so skin depth is a guess. Scan again holding white paper.'}
+            </p>
           </div>
         </Card>
       </section>

@@ -1,12 +1,34 @@
-import { averageLab, labToLch, linearToLab, toLinear } from './color'
+import { averageLab, deltaE, labToLch, linearToLab, medianLab, toLinear } from './color'
 
-// MediaPipe face-mesh landmark indices used for sampling.
+// MediaPipe face-mesh landmark indices used for sampling. Checked against real portraits:
+// cheeks and lower cheeks are clean skin on every face; jaw, chin and forehead are useful
+// but can land on beard, stubble, a fringe or shine, so they're weighted lower and are
+// dropped automatically when they disagree with the rest (see pickConsistentRegions).
 const REGIONS = [
-  { name: 'Right cheek', index: 50, weight: 0.3, size: 0.07 },
-  { name: 'Left cheek', index: 280, weight: 0.3, size: 0.07 },
-  { name: 'Chin', index: 199, weight: 0.25, size: 0.055 },
-  { name: 'Forehead', index: 151, weight: 0.15, size: 0.06 },
+  { name: 'Right cheek', index: 50, weight: 0.25, size: 0.065 },
+  { name: 'Left cheek', index: 280, weight: 0.25, size: 0.065 },
+  { name: 'Right lower cheek', index: 207, weight: 0.125, size: 0.05 },
+  { name: 'Left lower cheek', index: 427, weight: 0.125, size: 0.05 },
+  { name: 'Right jaw', index: 135, weight: 0.075, size: 0.04 },
+  { name: 'Left jaw', index: 364, weight: 0.075, size: 0.04 },
+  { name: 'Chin', index: 199, weight: 0.05, size: 0.045 },
+  { name: 'Forehead', index: 151, weight: 0.05, size: 0.05 },
 ]
+const CHEEKS = [50, 280]
+
+// The cheeks are the anchor: on real faces they are reliably bare skin, and they face the
+// camera the same way the paper does, so the paper correction fits them best. Other regions
+// only count when they agree with the cheeks; beard, stubble, hair, shadow and shine don't.
+const MAX_REGION_DE = 8
+const MIN_CONSISTENT_REGIONS = 3
+
+/** Keeps the cheeks plus any other region that agrees with them. */
+export function pickConsistentRegions(regions) {
+  const cheeks = regions.filter((r) => CHEEKS.includes(r.index))
+  if (cheeks.length < CHEEKS.length) return []
+  const anchor = medianLab(cheeks.map((r) => r.lab))
+  return regions.filter((r) => CHEEKS.includes(r.index) || deltaE(anchor, r.lab) <= MAX_REGION_DE)
+}
 const FACE_RIGHT_EDGE = 234
 const FACE_LEFT_EDGE = 454
 const FACE_TOP = 10
@@ -18,7 +40,18 @@ const LEFT_EYE_OUTER = 263
 // Ordinary printer paper is close to neutral white at roughly L* 95 (Y ≈ 0.88).
 // When paper is visible we scale each channel so the paper lands on that value,
 // which removes both the colour of the light and the camera's exposure changes.
-const PAPER_WHITE_Y = 0.88
+export const PAPER_WHITE_Y = 0.88
+
+// Phone cameras compress highlights well before 255, so paper that bright has been squashed
+// and would give a wrong correction. Reject it rather than use it (tested: squashed paper
+// that slipped under the clipping limit gave readings ~17 ΔE off, worse than no paper).
+export const PAPER_MAX_SRGB = 238
+export const PAPER_MAX_CLIPPED = 0.03
+
+/** Per-channel gains that bring measured paper (linear RGB) to the reference white. */
+export function paperGains(paperRgb) {
+  return paperRgb.map((c) => PAPER_WHITE_Y / Math.max(c, 1e-4))
+}
 
 /**
  * Reads the pixels in a circle and returns a robust average colour in linear light.
@@ -87,6 +120,7 @@ function findPaper(image, box, skin) {
   const minY = Math.max(0.12, skin.Y * 1.15)
   const maxRedBlue = skin.redBlue * 0.8
   let total = 0, n = 0, clipped = 0, r = 0, g = 0, b = 0, ySum = 0, ySq = 0
+  const raw = [0, 0, 0] // sRGB channel sums over all paper pixels, clipped ones included
   for (let y = y0; y <= y1; y += 2) {
     for (let x = x0; x <= x1; x += 2) {
       total++
@@ -97,6 +131,7 @@ function findPaper(image, box, skin) {
       const tint = Math.max(lr, lg, lb) / Math.max(1e-4, Math.min(lr, lg, lb))
       if (Y < minY || redBlue > maxRedBlue || tint > 2.6) continue
       n++
+      raw[0] += data[i]; raw[1] += data[i + 1]; raw[2] += data[i + 2]
       if (data[i] >= 250 || data[i + 1] >= 250 || data[i + 2] >= 250) {
         clipped++
         continue
@@ -107,7 +142,7 @@ function findPaper(image, box, skin) {
 
   // Need a decent patch of paper-like pixels.
   if (total < 50 || n < total * 0.3) return { found: false }
-  if (clipped > n * 0.1) return { found: false, overexposed: true }
+  if (clipped > n * PAPER_MAX_CLIPPED || Math.max(...raw) / n > PAPER_MAX_SRGB) return { found: false, overexposed: true }
   const m = n - clipped
   r /= m; g /= m; b /= m
   const meanY = ySum / m
@@ -151,7 +186,10 @@ export function analyseFrame(landmarks, image) {
     const sample = sampleCircle(image, c.x, c.y, radius)
     if (sample) samples.push({ ...region, x: c.x, y: c.y, radius, ...sample })
   }
-  const skinRgb = [0, 1, 2].map((k) => samples.reduce((sum, s) => sum + s.rgb[k], 0) / Math.max(1, samples.length))
+  // Decide which regions are really skin before using them as the reference for paper detection.
+  const rawKept = new Set(pickConsistentRegions(samples.map((s) => ({ ...s, lab: linearToLab(s.rgb) }))).map((s) => s.index))
+  const skinSamples = samples.filter((s) => rawKept.has(s.index))
+  const skinRgb = [0, 1, 2].map((k) => skinSamples.reduce((sum, s) => sum + s.rgb[k], 0) / Math.max(1, skinSamples.length))
   const skin = {
     Y: 0.2126 * skinRgb[0] + 0.7152 * skinRgb[1] + 0.0722 * skinRgb[2],
     redBlue: skinRgb[0] / Math.max(1e-4, skinRgb[2]),
@@ -165,26 +203,29 @@ export function analyseFrame(landmarks, image) {
     y1: chin.y + faceHeight * 0.45,
   }
   const paper = findPaper(image, paperBox, skin)
-  const gains = paper.found ? paper.rgb.map((c) => PAPER_WHITE_Y / Math.max(c, 1e-4)) : null
+  const gains = paper.found ? paperGains(paper.rgb) : null
 
-  const regions = samples.map(({ rgb, ...region }) => ({
+  const allRegions = samples.map(({ rgb, ...region }) => ({
     ...region,
     lab: linearToLab(gains ? rgb.map((v, k) => v * gains[k]) : rgb),
   }))
+  const regions = allRegions.filter((r) => rawKept.has(r.index))
 
-  const base = { regions, paperBox, calibrated: paper.found, paperOverexposed: !!paper.overexposed }
+  const base = { regions, allRegions, paperBox, calibrated: paper.found, paperOverexposed: !!paper.overexposed }
   const fail = (message, extra) => ({ ok: false, message, ...base, ...extra })
 
   if (faceRatio < 0.25) return fail('Move a little closer.')
   if (faceRatio > 0.85) return fail('Move back a little.')
   if (yaw > 0.1) return fail('Look straight at the camera.')
   if (tilt > 10 && tilt < 170) return fail('Keep your head level.')
-  if (regions.length < REGIONS.length) return fail('Keep your whole face in view.')
-  if (paper.overexposed) return fail('Paper is too bright. Tilt it away from the light.')
+  if (samples.length < REGIONS.length) return fail('Keep your whole face in view.')
+  if (regions.length < MIN_CONSISTENT_REGIONS) {
+    return fail('Keep hair and hands away from your cheeks.')
+  }
 
   const skinLab = averageLab(regions)
-  const cheekR = regions.find((r) => r.index === 50)
-  const cheekL = regions.find((r) => r.index === 280)
+  const cheekR = regions.find((r) => r.index === CHEEKS[0])
+  const cheekL = regions.find((r) => r.index === CHEEKS[1])
   const { h, c } = labToLch(skinLab)
 
   // With paper, exposure is already normalised, so the darkness check only applies without it.
@@ -199,7 +240,11 @@ export function analyseFrame(landmarks, image) {
 
   return {
     ok: true,
-    message: paper.found ? 'Paper found. Ready to scan.' : 'Ready to scan.',
+    message: paper.found
+      ? 'Paper found. Ready to scan.'
+      : paper.overexposed
+        ? 'Paper too bright to use. Hold it closer so it fills the bottom of the screen.'
+        : 'Hold white paper under your chin.',
     ...base,
     skinLab,
   }

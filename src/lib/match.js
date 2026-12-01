@@ -1,7 +1,8 @@
 import { SHADES } from './shades'
 import { deltaE, hexToLab, labToLch } from './color'
 
-const CATALOGUE = SHADES.map((s) => ({ ...s, lab: hexToLab(s.hex) }))
+// Measured shades (from the swatch tool) carry their own Lab; placeholders fall back to hex.
+const CATALOGUE = SHADES.map((s) => ({ ...s, lab: s.lab ? { mode: 'lab65', ...s.lab } : hexToLab(s.hex) }))
 
 /** How a shade compares with the user's skin, in plain words. */
 function describeRelation(skin, shade) {
@@ -37,9 +38,10 @@ export function matchShades(skinLab, count = 3) {
  * the scan was calibrated with white paper.
  */
 export function confidenceLevel(bestDE, spread, calibrated) {
-  // Without a white reference the camera's exposure and white balance are unknown,
-  // so an uncalibrated scan is never reported as high confidence.
-  if (bestDE < 3 && spread < 2) return calibrated ? 'High' : 'Medium'
+  // Tested on real faces: with face-metered auto-exposure an uncalibrated scan loses skin depth
+  // almost entirely (16–24 ΔE off), so it is always low confidence.
+  if (!calibrated) return 'Low'
+  if (bestDE < 3 && spread < 2) return 'High'
   if (bestDE < 6 && spread < 4) return 'Medium'
   return 'Low'
 }
