@@ -4,7 +4,6 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { describeDepth, describeUndertone, labToHex } from '../lib/color'
 import { confidenceLevel, matchShades } from '../lib/match'
-import BagDialog from './BagDialog'
 
 const CONFIDENCE_TEXT = {
   High: 'Clear scan with paper. These shades should be very close.',
@@ -27,13 +26,12 @@ function Swatch({ hex, selected }) {
   )
 }
 
-export default function Results({ result, bag, onAdd, onRescan }) {
+export default function Results({ result, onRescan }) {
   const { skinLab, spread, snapshot, calibrated } = result
   const ranked = useMemo(() => matchShades(skinLab, Infinity), [skinLab])
   const matches = ranked.slice(0, 3)
   const [selectedId, setSelectedId] = useState(matches[0].id)
   const [query, setQuery] = useState('')
-  const [justAdded, setJustAdded] = useState(null)
 
   const skinHex = labToHex(skinLab)
   const selected = ranked.find((m) => m.id === selectedId)
@@ -43,11 +41,6 @@ export default function Results({ result, bag, onAdd, onRescan }) {
   const browse = q
     ? ranked.filter((s) => `${s.id} ${s.name} ${s.depth} ${s.undertone}`.toLowerCase().includes(q))
     : ranked.slice(3, 3 + PREVIEW_COUNT)
-
-  function add(shade) {
-    onAdd(shade.id)
-    setJustAdded(shade)
-  }
 
   return (
     <div className="flex flex-col gap-section">
@@ -80,6 +73,7 @@ export default function Results({ result, bag, onAdd, onRescan }) {
       </section>
 
       <section className="flex flex-col gap-3">
+        <h2 className="text-label text-muted uppercase">Side by side</h2>
         <div className="flex h-[144px] overflow-hidden rounded-sm" aria-label="Comparison">
           <div className="flex flex-1 items-end p-3" style={{ background: skinHex }}>
             <span className="bg-paper/85 px-2 py-1 text-label uppercase">Your skin</span>
@@ -89,16 +83,13 @@ export default function Results({ result, bag, onAdd, onRescan }) {
             <span className="bg-paper/85 px-2 py-1 text-label uppercase">{selected.id}</span>
           </div>
         </div>
-        <Button className="w-full" disabled={bag.includes(selected.id)} onClick={() => add(selected)}>
-          {bag.includes(selected.id) ? `${selected.id} is in your bag` : `Add ${selected.id} to bag`}
-        </Button>
+        <p className="text-small text-muted">Tap any shade below to compare it with your skin.</p>
       </section>
 
       <section className="flex flex-col gap-3">
         <h2 className="font-display text-heading">Recommended</h2>
         <ul className="border-t border-line">
           {matches.map((shade, i) => {
-            const inBag = bag.includes(shade.id)
             return (
               <li
                 key={shade.id}
@@ -119,7 +110,6 @@ export default function Results({ result, bag, onAdd, onRescan }) {
                   </p>
                   <p className="font-mono text-data text-faint">ΔE {shade.dE.toFixed(1)}</p>
                 </div>
-                {inBag && <span className="font-mono text-data text-muted">In bag</span>}
               </li>
             )
           })}
@@ -157,8 +147,6 @@ export default function Results({ result, bag, onAdd, onRescan }) {
       <Button variant="outline" className="w-full" onClick={onRescan}>
         Scan again
       </Button>
-
-      <BagDialog shade={justAdded} meta={justAdded && meta(justAdded)} onClose={() => setJustAdded(null)} />
     </div>
   )
 }
