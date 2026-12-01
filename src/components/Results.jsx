@@ -108,6 +108,10 @@ export default function Results({ result, onRescan }) {
                   </p>
                   <p className="font-mono text-data text-faint">ΔE {shade.dE.toFixed(1)}</p>
                 </div>
+                <p className="flex shrink-0 flex-col items-end gap-1">
+                  <span className="font-display text-heading">{shade.score}%</span>
+                  <span className="text-label text-muted uppercase">match</span>
+                </p>
               </li>
             )
           })}
@@ -135,7 +139,10 @@ export default function Results({ result, onRescan }) {
                 <p className="font-medium leading-tight">{shade.name}</p>
                 <p className="text-small text-muted">{meta(shade)}</p>
               </div>
-              <p className="font-mono text-data text-faint">ΔE {shade.dE.toFixed(1)}</p>
+              <p className="flex shrink-0 flex-col items-end gap-1">
+                <span className="font-medium leading-tight">{shade.score}% match</span>
+                <span className="font-mono text-data text-faint">ΔE {shade.dE.toFixed(1)}</span>
+              </p>
             </li>
           ))}
           {browse.length === 0 && <li className="py-4 text-small text-muted">No shades match “{query}”.</li>}
