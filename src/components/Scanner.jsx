@@ -5,9 +5,13 @@ import { getFaceLandmarker } from '../lib/faceLandmarker'
 import { analyseFrame } from '../lib/skin'
 import { deltaE, labToHex, labToLch, medianLab } from '../lib/color'
 
-const ANALYSIS_WIDTH = 480 // frames are downscaled to this width for speed
+const ANALYSIS_WIDTH = 720 // analysis resolution: more pixels per skin region, still fast enough per frame
 const TARGET_FRAMES = 45 // good frames needed for a scan (~1.5–3 s)
 const SCAN_TIMEOUT_MS = 8000
+const SETTLE_FRAMES = 10 // consecutive good frames before readings count (lets auto-exposure/white balance settle)
+// The screen turns white during the scan to light the face from the front. The camera needs a
+// moment to re-adjust to the new light, so frames from the first part of the flash are skipped.
+const SCREEN_LIGHT_SETTLE_MS = 700
 
 export default function Scanner({ onComplete, onCancel }) {
   const videoRef = useRef(null)
@@ -24,6 +28,7 @@ export default function Scanner({ onComplete, onCancel }) {
   const [scanning, setScanning] = useState(false)
   const [progress, setProgress] = useState(0)
   const [showDetails, setShowDetails] = useState(false)
+  const [screenLight, setScreenLight] = useState(true)
 
   useEffect(() => {
     let cancelled = false
@@ -52,8 +57,8 @@ export default function Scanner({ onComplete, onCancel }) {
         await video.play()
         if (cancelled) return
 
-        const w = ANALYSIS_WIDTH
-        const h = Math.round((ANALYSIS_WIDTH * video.videoHeight) / video.videoWidth)
+        const w = Math.min(ANALYSIS_WIDTH, video.videoWidth)
+        const h = Math.round((w * video.videoHeight) / video.videoWidth)
         const work = document.createElement('canvas')
         work.width = w
         work.height = h
@@ -66,6 +71,7 @@ export default function Scanner({ onComplete, onCancel }) {
         setPhase('live')
         let lastVideoTime = -1
         let lastUi = 0
+        let goodStreak = 0
 
         const loop = () => {
           raf = requestAnimationFrame(loop)
@@ -79,10 +85,11 @@ export default function Scanner({ onComplete, onCancel }) {
           const analysis = analyseFrame(result.faceLandmarks?.[0], image)
 
           drawOverlay(overlayCtx, w, h, analysis)
+          goodStreak = analysis.ok ? goodStreak + 1 : 0
 
           const scan = scanRef.current
           if (scan) {
-            if (analysis.ok) {
+            if (analysis.ok && goodStreak >= SETTLE_FRAMES && now - scan.startedAt >= scan.settleMs) {
               scan.frames.push(analysis.skinLab)
               if (!scan.snapshot && scan.frames.length > TARGET_FRAMES / 2) {
                 scan.snapshot = takeSnapshot(video)
@@ -146,7 +153,12 @@ export default function Scanner({ onComplete, onCancel }) {
   }, [])
 
   function startScan() {
-    scanRef.current = { frames: [], startedAt: performance.now(), snapshot: null }
+    scanRef.current = {
+      frames: [],
+      startedAt: performance.now(),
+      settleMs: screenLight ? SCREEN_LIGHT_SETTLE_MS : 0,
+      snapshot: null,
+    }
     setScanning(true)
     setProgress(0)
   }
@@ -165,6 +177,18 @@ export default function Scanner({ onComplete, onCancel }) {
 
   return (
     <div className="flex flex-col">
+      {scanning && screenLight && (
+        // Pure white on purpose: this is a light source, not decoration.
+        <div
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4"
+          style={{ background: '#ffffff' }}
+        >
+          <p className="text-label text-ink uppercase">Hold still</p>
+          <div className="h-px w-[160px] bg-line">
+            <div className="h-full bg-ink transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
+          </div>
+        </div>
+      )}
       <div className="relative aspect-[3/4] w-full overflow-hidden rounded-sm bg-ink">
         <video ref={videoRef} playsInline muted className="absolute inset-0 h-full w-full -scale-x-100 object-cover" />
         <canvas
@@ -216,6 +240,19 @@ export default function Scanner({ onComplete, onCancel }) {
           {showDetails ? 'Hide readings' : 'Show readings'}
         </Button>
       </div>
+
+      <label className="mt-4 flex cursor-pointer items-center justify-between border-t border-line pt-4 text-small">
+        <span className="flex flex-col gap-1">
+          <span>Use screen as light</span>
+          <span className="text-muted">The screen turns white for two seconds to light your face.</span>
+        </span>
+        <input
+          type="checkbox"
+          checked={screenLight}
+          onChange={(e) => setScreenLight(e.target.checked)}
+          className="size-4 shrink-0 accent-ink"
+        />
+      </label>
 
       {showDetails && (
         <Card className="mt-5 flex-row items-center gap-5">
