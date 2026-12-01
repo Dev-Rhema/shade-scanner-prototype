@@ -12,15 +12,12 @@ All values refer to tokens in style.md. One centred column (max 440px, 24px gutt
 
 1. Display headline, two lines max: "Find your *shade*." — the word "shade" in serif italic.
 2. 16px below: one body paragraph in muted, explaining the scan recommends the three closest shades.
-3. 48px below: numbered list of four rows divided by hairlines (hairline above the first row too). Each row: 16px vertical padding; a 40px column with the numeral (display 24px, faint); then title (body, medium) and one line of explanation (small, muted).
+3. 48px below: numbered list of three rows divided by hairlines (hairline above the first row too). Each row: 16px vertical padding; a 40px column with the numeral (display 24px, faint); then title (body, medium) and one line of explanation (small, muted).
    - 01 Face a window
-   - 02 Hold white paper under your chin — explanation ends with a quiet link "Why paper?" that opens the paper dialog
-   - 03 Bare skin if you can
-   - 04 Hold still
+   - 02 Bare skin if you can
+   - 03 Hold still
 4. 48px below: primary button "Start scan", full width, 48px tall.
 5. 12px below: privacy line, small, faint, centred.
-
-**Paper dialog**: surface, 4px radius, dialog shadow, 400px max, 32px padding. "Close" in label type top-right. Title (heading): "Why white paper?". Body (small, muted): two short sentences. Then a two-row comparison divided by hairlines: "Without paper" / "up to 22 ΔE off" and "With paper" / "about 1 ΔE off" (data type, right-aligned). Footer: outline button "Got it", full width.
 
 ## Screen 2 — Scan
 

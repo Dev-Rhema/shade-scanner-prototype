@@ -5,18 +5,14 @@ import { getFaceLandmarker } from '../lib/faceLandmarker'
 import { analyseFrame } from '../lib/skin'
 import { deltaE, labToHex, labToLch, medianLab } from '../lib/color'
 
-const ANALYSIS_WIDTH = 720 // analysis resolution: more pixels per skin region, still fast enough per frame
+const ANALYSIS_WIDTH = 480 // frames are downscaled to this width for speed
 const TARGET_FRAMES = 45 // good frames needed for a scan (~1.5–3 s)
 const SCAN_TIMEOUT_MS = 8000
-const SETTLE_FRAMES = 10 // consecutive good frames before readings count (lets auto-exposure/white balance settle)
-// The screen turns white during the scan to light the face from the front. The camera needs a
-// moment to re-adjust to the new light, so frames from the first part of the flash are skipped.
-const SCREEN_LIGHT_SETTLE_MS = 700
 
 export default function Scanner({ onComplete, onCancel }) {
   const videoRef = useRef(null)
   const overlayRef = useRef(null)
-  const scanRef = useRef(null) // { frames: { lab, calibrated }[], startedAt, snapshot }
+  const scanRef = useRef(null) // { frames: Lab[], startedAt, snapshot }
   const onCompleteRef = useRef(onComplete)
   useEffect(() => {
     onCompleteRef.current = onComplete
@@ -28,7 +24,6 @@ export default function Scanner({ onComplete, onCancel }) {
   const [scanning, setScanning] = useState(false)
   const [progress, setProgress] = useState(0)
   const [showDetails, setShowDetails] = useState(false)
-  const [screenLight, setScreenLight] = useState(true)
 
   useEffect(() => {
     let cancelled = false
@@ -57,8 +52,8 @@ export default function Scanner({ onComplete, onCancel }) {
         await video.play()
         if (cancelled) return
 
-        const w = Math.min(ANALYSIS_WIDTH, video.videoWidth)
-        const h = Math.round((w * video.videoHeight) / video.videoWidth)
+        const w = ANALYSIS_WIDTH
+        const h = Math.round((ANALYSIS_WIDTH * video.videoHeight) / video.videoWidth)
         const work = document.createElement('canvas')
         work.width = w
         work.height = h
@@ -71,10 +66,6 @@ export default function Scanner({ onComplete, onCancel }) {
         setPhase('live')
         let lastVideoTime = -1
         let lastUi = 0
-        let goodStreak = 0
-        let overexposedFrames = 0
-        const track = s.getVideoTracks()[0]
-        let lastCalibrated = false
 
         const loop = () => {
           raf = requestAnimationFrame(loop)
@@ -89,23 +80,10 @@ export default function Scanner({ onComplete, onCancel }) {
 
           drawOverlay(overlayCtx, w, h, analysis)
 
-          // A change in calibration (paper appearing/disappearing) also restarts the settle count.
-          const calibrationChanged = analysis.calibrated !== lastCalibrated
-          lastCalibrated = analysis.calibrated
-          goodStreak = analysis.ok && !calibrationChanged ? goodStreak + 1 : 0
-
-          // White paper blown out to pure white can't be used as a reference. Where the
-          // camera allows it (mostly Android Chrome), step the exposure down until it isn't.
-          overexposedFrames = analysis.paperOverexposed ? overexposedFrames + 1 : 0
-          if (overexposedFrames > 8) {
-            overexposedFrames = 0
-            lowerExposure(track)
-          }
-
           const scan = scanRef.current
           if (scan) {
-            if (analysis.ok && goodStreak >= SETTLE_FRAMES && now - scan.startedAt >= scan.settleMs) {
-              scan.frames.push({ lab: analysis.skinLab, calibrated: analysis.calibrated })
+            if (analysis.ok) {
+              scan.frames.push(analysis.skinLab)
               if (!scan.snapshot && scan.frames.length > TARGET_FRAMES / 2) {
                 scan.snapshot = takeSnapshot(video)
               }
@@ -148,18 +126,13 @@ export default function Scanner({ onComplete, onCancel }) {
     }
 
     function finish(scan) {
-      // Never mix corrected and uncorrected readings: use the calibrated frames if most frames had paper.
-      const withPaper = scan.frames.filter((f) => f.calibrated)
-      const calibrated = withPaper.length >= scan.frames.length * 0.6
-      const labs = (calibrated ? withPaper : scan.frames.filter((f) => !f.calibrated)).map((f) => f.lab)
-      const skinLab = medianLab(labs)
-      const spread = labs.reduce((sum, lab) => sum + deltaE(skinLab, lab), 0) / labs.length
+      const skinLab = medianLab(scan.frames)
+      const spread = scan.frames.reduce((sum, lab) => sum + deltaE(skinLab, lab), 0) / scan.frames.length
       setProgress(1)
       onCompleteRef.current({
         skinLab,
         spread,
-        calibrated,
-        frames: labs.length,
+        frames: scan.frames.length,
         snapshot: scan.snapshot || takeSnapshot(videoRef.current),
       })
     }
@@ -173,19 +146,13 @@ export default function Scanner({ onComplete, onCancel }) {
   }, [])
 
   function startScan() {
-    scanRef.current = {
-      frames: [],
-      startedAt: performance.now(),
-      settleMs: screenLight ? SCREEN_LIGHT_SETTLE_MS : 0,
-      snapshot: null,
-    }
+    scanRef.current = { frames: [], startedAt: performance.now(), snapshot: null }
     setScanning(true)
     setProgress(0)
   }
 
   const live = status.skinLab
-  const canScan = phase === 'live' && !scanning && status.ok
-  const ready = canScan && status.calibrated
+  const ready = phase === 'live' && !scanning && status.ok
   const lch = live ? labToLch(live) : null
   const statusText =
     phase === 'loading'
@@ -198,19 +165,6 @@ export default function Scanner({ onComplete, onCancel }) {
 
   return (
     <div className="flex flex-col">
-      {scanning && screenLight && (
-        // Pure white on purpose: this is a light source, not decoration. The paper sees the same
-        // light, so its colour is corrected along with everything else.
-        <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4"
-          style={{ background: '#ffffff' }}
-        >
-          <p className="text-label text-ink uppercase">Hold still</p>
-          <div className="h-px w-[160px] bg-line">
-            <div className="h-full bg-ink transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} />
-          </div>
-        </div>
-      )}
       <div className="relative aspect-[3/4] w-full overflow-hidden rounded-sm bg-ink">
         <video ref={videoRef} playsInline muted className="absolute inset-0 h-full w-full -scale-x-100 object-cover" />
         <canvas
@@ -245,15 +199,11 @@ export default function Scanner({ onComplete, onCancel }) {
         )}
       </div>
 
-      <div className="mt-4 flex items-center justify-between gap-4">
-        <p className="flex items-center gap-2 text-small">
-          <span className={`size-[6px] shrink-0 rounded-full ${ready ? 'bg-ok' : 'bg-faint'}`} />
-          <span className={ready ? 'text-ink' : 'text-muted'}>{statusText}</span>
-        </p>
-        <p className="shrink-0 font-mono text-data text-faint">Paper {status.calibrated ? 'on' : 'off'}</p>
-      </div>
+      <p className="mt-4 flex items-center gap-2 text-small">
+        <span className={`size-[6px] shrink-0 rounded-full ${status.ok ? 'bg-ok' : 'bg-faint'}`} />
+        <span className={status.ok ? 'text-ink' : 'text-muted'}>{statusText}</span>
+      </p>
 
-      {/* Paper is required for the main scan: without it the camera's auto-exposure hides skin depth. */}
       <Button className="mt-5 w-full" onClick={startScan} disabled={!ready}>
         {scanning ? 'Scanning' : 'Scan my skin'}
       </Button>
@@ -262,26 +212,10 @@ export default function Scanner({ onComplete, onCancel }) {
         <Button variant="quiet" onClick={onCancel}>
           Back
         </Button>
-        <Button variant="quiet" disabled={!canScan} onClick={startScan} className="disabled:opacity-40">
-          Scan without paper
-        </Button>
         <Button variant="quiet" onClick={() => setShowDetails((v) => !v)}>
           {showDetails ? 'Hide readings' : 'Show readings'}
         </Button>
       </div>
-
-      <label className="mt-4 flex cursor-pointer items-center justify-between border-t border-line pt-4 text-small">
-        <span className="flex flex-col gap-1">
-          <span>Use screen as light</span>
-          <span className="text-muted">The screen turns white for two seconds to light your face.</span>
-        </span>
-        <input
-          type="checkbox"
-          checked={screenLight}
-          onChange={(e) => setScreenLight(e.target.checked)}
-          className="size-4 shrink-0 accent-ink"
-        />
-      </label>
 
       {showDetails && (
         <Card className="mt-5 flex-row items-center gap-5">
@@ -290,15 +224,13 @@ export default function Scanner({ onComplete, onCancel }) {
             style={live ? { background: labToHex(live) } : undefined}
           />
           {lch ? (
-            <dl className="grid flex-1 grid-cols-4 gap-x-4 gap-y-1 font-mono text-data">
+            <dl className="grid flex-1 grid-cols-3 gap-x-4 gap-y-1 font-mono text-data">
               <dt className="text-faint">L*</dt>
               <dt className="text-faint">chroma</dt>
               <dt className="text-faint">hue</dt>
-              <dt className="text-faint">paper</dt>
               <dd>{lch.l.toFixed(1)}</dd>
               <dd>{lch.c.toFixed(1)}</dd>
               <dd>{lch.h.toFixed(1)}</dd>
-              <dd>{status.calibrated ? 'on' : 'off'}</dd>
             </dl>
           ) : (
             <p className="text-small text-muted">No reading yet</p>
@@ -309,29 +241,9 @@ export default function Scanner({ onComplete, onCancel }) {
   )
 }
 
-/** Lowers exposure compensation by one step, if the camera supports it. */
-function lowerExposure(track) {
-  const range = track?.getCapabilities?.().exposureCompensation
-  if (!range) return
-  const current = track.getSettings().exposureCompensation ?? 0
-  const next = Math.max(range.min, current - (range.step || 0.33))
-  if (next < current) {
-    track.applyConstraints({ advanced: [{ exposureCompensation: next }] }).catch(() => {})
-  }
-}
-
 /** Draws the sampled skin areas on top of the video. */
 function drawOverlay(ctx, w, h, analysis) {
   ctx.clearRect(0, 0, w, h)
-  if (analysis.calibrated && analysis.paperBox) {
-    const b = analysis.paperBox
-    ctx.save()
-    ctx.setLineDash([6, 4])
-    ctx.lineWidth = 1
-    ctx.strokeStyle = 'rgba(245,241,236,0.95)'
-    ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
-    ctx.restore()
-  }
   ctx.lineWidth = 1
   ctx.strokeStyle = analysis.ok ? 'rgba(245,241,236,0.95)' : 'rgba(245,241,236,0.45)'
   for (const r of analysis.regions) {

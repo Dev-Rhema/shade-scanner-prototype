@@ -59,7 +59,7 @@ function sampleCircle(image, cx, cy, radius) {
  */
 export function analyseFrame(landmarks, image) {
   if (!landmarks) {
-    return { ok: false, message: 'Position your face inside the oval', regions: [] }
+    return { ok: false, message: 'Place your face inside the oval.', regions: [] }
   }
 
   const { width, height } = image
@@ -90,25 +90,25 @@ export function analyseFrame(landmarks, image) {
 
   const fail = (message) => ({ ok: false, message, regions })
 
-  if (faceRatio < 0.25) return fail('Move a little closer')
-  if (faceRatio > 0.85) return fail('Move back a little')
-  if (yaw > 0.1) return fail('Look straight at the camera')
-  if (tilt > 10 && tilt < 170) return fail('Keep your head level')
-  if (regions.length < REGIONS.length) return fail('Keep your whole face in view')
+  if (faceRatio < 0.25) return fail('Move a little closer.')
+  if (faceRatio > 0.85) return fail('Move back a little.')
+  if (yaw > 0.1) return fail('Look straight at the camera.')
+  if (tilt > 10 && tilt < 170) return fail('Keep your head level.')
+  if (regions.length < REGIONS.length) return fail('Keep your whole face in view.')
 
   const skinLab = averageLab(regions)
   const cheekR = regions.find((r) => r.index === 50)
   const cheekL = regions.find((r) => r.index === 280)
   const { h, c } = labToLch(skinLab)
 
-  if (skinLab.l < 18) return { ...fail('Too dark: find more light'), skinLab }
-  if (regions.some((r) => r.clippedRatio > 0.12)) return { ...fail('Too much glare: soften the light'), skinLab }
+  if (skinLab.l < 18) return { ...fail('Too dark. Find more light.'), skinLab }
+  if (regions.some((r) => r.clippedRatio > 0.12)) return { ...fail('Too much glare. Soften the light.'), skinLab }
   if (Math.abs(cheekR.lab.l - cheekL.lab.l) > 7) {
-    return { ...fail('Uneven light: face the light directly'), skinLab }
+    return { ...fail('Uneven light. Face the light directly.'), skinLab }
   }
   if (h < 20 || h > 100 || c > 45) {
-    return { ...fail('Coloured light detected: use daylight or white light'), skinLab }
+    return { ...fail('Coloured light. Use daylight or white light.'), skinLab }
   }
 
-  return { ok: true, message: 'Looking good: hold still', regions, skinLab }
+  return { ok: true, message: 'Ready to scan.', regions, skinLab }
 }

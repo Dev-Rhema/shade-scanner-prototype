@@ -6,9 +6,9 @@ import { describeDepth, describeUndertone, labToHex } from '../lib/color'
 import { confidenceLevel, matchShades } from '../lib/match'
 
 const CONFIDENCE_TEXT = {
-  High: 'Clear scan with paper. These shades should be very close.',
+  High: 'Clear scan. These shades should be very close.',
   Medium: 'Good scan. Compare the top shades side by side.',
-  Low: 'Light may have affected this scan. Try again in daylight with paper.',
+  Low: 'Light may have affected this scan. Try again in daylight.',
 }
 
 const PREVIEW_COUNT = 6
@@ -27,7 +27,7 @@ function Swatch({ hex, selected }) {
 }
 
 export default function Results({ result, onRescan }) {
-  const { skinLab, spread, snapshot, calibrated } = result
+  const { skinLab, spread, snapshot } = result
   const ranked = useMemo(() => matchShades(skinLab, Infinity), [skinLab])
   const matches = ranked.slice(0, 3)
   const [selectedId, setSelectedId] = useState(matches[0].id)
@@ -35,7 +35,7 @@ export default function Results({ result, onRescan }) {
 
   const skinHex = labToHex(skinLab)
   const selected = ranked.find((m) => m.id === selectedId)
-  const confidence = confidenceLevel(matches[0].dE, spread, calibrated)
+  const confidence = confidenceLevel(matches[0].dE, spread)
 
   const q = query.trim().toLowerCase()
   const browse = q
@@ -64,12 +64,8 @@ export default function Results({ result, onRescan }) {
               <dd>{describeUndertone(skinLab)}</dd>
               <dt className="text-muted">Confidence</dt>
               <dd>{confidence}</dd>
-              <dt className="text-muted">Calibration</dt>
-              <dd>{calibrated ? 'With paper' : 'Without paper'}</dd>
             </dl>
-            <p className="border-t border-line pt-3 text-small text-muted">
-              {calibrated ? CONFIDENCE_TEXT[confidence] : 'Scanned without paper, so skin depth is a guess. Scan again holding white paper.'}
-            </p>
+            <p className="border-t border-line pt-3 text-small text-muted">{CONFIDENCE_TEXT[confidence]}</p>
           </div>
         </Card>
       </section>
