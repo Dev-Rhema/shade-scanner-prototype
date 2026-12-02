@@ -86,6 +86,9 @@ export default function Scanner({ onComplete, onCancel }) {
               scan.frames.push(analysis.skinLab)
               if (!scan.snapshot && scan.frames.length > TARGET_FRAMES / 2) {
                 scan.snapshot = takeSnapshot(video)
+                // A tight, unmirrored face crop taken in the same moment, for the Perfect Corp
+                // comparison (its API needs the face to fill most of the image width).
+                scan.faceCrop = takeFaceCrop(video, result.faceLandmarks[0])
               }
             }
             if (scan.frames.length >= TARGET_FRAMES) {
@@ -134,6 +137,7 @@ export default function Scanner({ onComplete, onCancel }) {
         spread,
         frames: scan.frames.length,
         snapshot: scan.snapshot || takeSnapshot(videoRef.current),
+        faceCrop: scan.faceCrop || null,
       })
     }
 
@@ -251,6 +255,35 @@ function drawOverlay(ctx, w, h, analysis) {
     ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2)
     ctx.stroke()
   }
+}
+
+/**
+ * JPEG of just the face, not mirrored, with the face filling about 80% of the width.
+ * Only taken from the live camera during a scan that passed the lighting checks, never
+ * from an uploaded photo, so filters and edited images can't get in.
+ */
+function takeFaceCrop(video, landmarks) {
+  if (!landmarks) return null
+  const vw = video.videoWidth
+  const vh = video.videoHeight
+  const faceX = ((landmarks[234].x + landmarks[454].x) / 2) * vw
+  const faceW = Math.abs(landmarks[454].x - landmarks[234].x) * vw
+  const faceY = ((landmarks[10].y + landmarks[152].y) / 2) * vh
+  let cw = faceW / 0.8
+  let ch = cw * 1.3
+  if (ch > vh) {
+    ch = vh
+    cw = ch / 1.3
+  }
+  cw = Math.min(cw, vw)
+  const sx = Math.max(0, Math.min(vw - cw, faceX - cw / 2))
+  const sy = Math.max(0, Math.min(vh - ch, faceY - ch / 2))
+  const scale = Math.min(1, 800 / cw)
+  const c = document.createElement('canvas')
+  c.width = Math.round(cw * scale)
+  c.height = Math.round(ch * scale)
+  c.getContext('2d').drawImage(video, sx, sy, cw, ch, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.92)
 }
 
 /** Mirrored JPEG of the current frame, kept in memory only (never uploaded). */

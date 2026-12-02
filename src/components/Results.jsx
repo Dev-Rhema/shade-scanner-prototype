@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { describeDepth, describeUndertone, labToHex } from '../lib/color'
 import { confidenceLevel, matchShades } from '../lib/match'
+import PerfectCorpCompare from './PerfectCorpCompare'
 
 const CONFIDENCE_TEXT = {
   High: 'Clear scan. These shades should be very close.',
@@ -107,6 +108,8 @@ export default function Results({ result, onRescan }) {
           })}
         </ul>
       </section>
+
+      <PerfectCorpCompare faceCrop={result.faceCrop} ourLab={skinLab} />
 
       <Button variant="outline" className="w-full" onClick={onRescan}>
         Scan again
