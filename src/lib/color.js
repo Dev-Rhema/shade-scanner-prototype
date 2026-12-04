@@ -14,6 +14,17 @@ export function hexToLab(hex) {
   return toLab(hex)
 }
 
+/** sRGB channel value (0–255, may be fractional) → linear light (0–1). */
+export function srgbToLinear(v) {
+  const c = v / 255
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+}
+
+/** Linear RGB (0–1) → Lab. */
+export function linearToLab([r, g, b]) {
+  return toLab({ mode: 'lrgb', r, g, b })
+}
+
 export function labToHex(lab) {
   return formatHex({ mode: 'lab65', l: lab.l, a: lab.a, b: lab.b })
 }
